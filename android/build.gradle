@@ -1,0 +1,31 @@
+buildscript {
+    ext {
+        // SDK versions and build tools
+        buildToolsVersion = "35.0.0"
+        minSdkVersion = 23
+        compileSdkVersion = 35
+        targetSdkVersion = 35
+        ndkVersion = "26.1.10909125"
+        kotlinVersion = "1.9.24"  // Use the latest stable version of Kotlin
+    }
+
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    dependencies {
+        // Google services for Firebase
+        classpath 'com.google.gms:google-services:4.3.15'
+        // Android build tools
+        classpath "com.android.tools.build:gradle:8.1.1"
+        // React Native Gradle plugin
+        classpath "com.facebook.react:react-native-gradle-plugin"
+        // Kotlin Gradle plugin with updated Kotlin version
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+    }
+}
+
+// Apply plugins
+apply plugin: "com.facebook.react.rootproject"
+apply plugin: 'com.google.gms.google-services'

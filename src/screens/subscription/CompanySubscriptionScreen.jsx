@@ -1,0 +1,924 @@
+
+
+
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, View, Text, ScrollView, StyleSheet, TouchableOpacity,ToastAndroid, SafeAreaView, ActivityIndicator,Modal } from 'react-native';
+
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import RazorpayCheckout from 'react-native-razorpay';
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import LottieView from 'lottie-react-native';
+import { useNavigation } from '@react-navigation/native';
+
+
+import api2 from '../../apiclient2';
+import { useTheme } from '../ThemeContext';
+
+import { TouchableWithoutFeedback } from 'react-native';
+import api from '../../apiClient';
+
+
+
+const  CompanySubscriptionScreen = () => {
+
+  const {theme } = useTheme(); // get current theme and toggle function
+      
+  const isDark = theme === 'dark';
+
+  const styles = useMemo(() => getStyles(isDark), [isDark]);
+
+  const [showRecommendedModal, setShowRecommendedModal] = useState(false);
+
+  const [userId, setUserId] = useState('');
+const [name,setName]=useState('')
+const [email,setEmail]=useState('')
+const [phone,setPhone]=useState('')
+const navigation = useNavigation();
+  const [showModal, setShowModal] = useState(false);
+  const [modalType, setModalType] = useState('success'); // 'success' or 'failure'
+
+  const [selectedPackage, setSelectedPackage] = useState(null);
+
+  useEffect(() => {
+    setSelectedPackage(packages[0]);
+  }, []);
+
+
+
+
+
+    useEffect(() => {
+    const getData = async () => {
+      try {
+        const storageKeys = [
+          "CompanyUserData",
+          "CompanyUserlogintimeData",
+          "normalUserData",
+          "NormalUserlogintimeData",
+        ];
+        for (const key of storageKeys) {
+          const data = await AsyncStorage.getItem(key);
+          if (data) {
+            const parsedData = JSON.parse(data);
+       
+            if (parsedData.company_id) {
+              setUserId(parsedData.company_id);
+                            setName(parsedData.company_name);
+                            setPhone(parsedData.company_contact_number);
+                            setEmail(parsedData.company_email_id)
+                   
+              return; // Break out of the loop if user_id is found
+            }
+          }
+        }
+      } catch (error) {
+     
+      }
+    };
+
+    getData();
+  }, []);
+
+
+
+
+
+
+
+
+  const packages = [
+    {
+      name: 'Basic',
+      day:'30',
+      price: '499',
+      amount: 499, // Amount in paise
+      features: [true, true, true, true, true, true, true, true,true,true,true],
+    },
+ 
+  ];
+
+  const featuresList = [
+    'Job updates',
+    'Premium knowledge resources',
+    'Access to companies and product\'s information',
+  'Access to latest biomedical events and exhibitions' ,
+    'Unlimited access to  forum',
+    'Enhanced job portal features ',
+    'Priority customer support',
+    'Regular updates on biomedical engineering',
+    'Exclusive access to talent',
+    'Company profile enhancements',
+    'Professional networking'
+  ];
+
+  const initiatePayment = async (pkg) => {
+
+    try {
+      const response = await api.post('https://5kh43xmxxl.execute-api.ap-south-1.amazonaws.com/dev/razorpay', {
+        command: 'razorpay',
+        user_id: userId,
+        amount: pkg.amount,
+        currency: 'INR',
+        plan_type: pkg.name,
+      });
+
+      // Check if the response contains the order
+      if (response.data && response.data.order) {
+        const order = response.data.order;
+
+
+        const options = {
+          key: 'rzp_live_l3vOFR4C3UPqLa',
+          amount: order.amount,
+          currency: order.currency,
+          name: 'BME BHARAT',
+          description: 'BME BHARAT Transaction',
+          image: 'https://bmebharat.com/assets/images/logo.png',
+          order_id: order.id,
+          prefill: {
+            name: name || "undefined",
+            email: email || "undefined",
+            contact: phone || "undefined",
+          },
+          notes: {
+            address: 'BME BHARAT Office Address',
+          },
+          theme: {
+            color: '#3399cc',
+          },
+        };
+
+
+        RazorpayCheckout.open(options)
+          .then((data) => {
+
+          
+         
+            verifyPayment(data);
+          })
+          .catch((error) => {
+            setModalType('failure');
+            setShowModal(true);
+
+            deleteDueTransaction()
+          });
+      } else {
+
+      }
+    } catch (error) {
+
+    
+    }
+  };
+  
+
+
+const deleteDueTransaction = async () => {
+  try {
+      const response = await api2.post(
+          '/deleteDueTransactions', // API endpoint for deleting due transaction
+          {
+              command: 'deleteDueTransactions',
+              user_id: userId, // Pass the user ID
+          }
+          
+      );
+
+      if (response.data.statusCode === 400) {
+         
+          // ToastAndroid.show("Transaction Cancelled\ntransaction removed successfully.", ToastAndroid.SHORT);
+
+      } else {
+          
+          ToastAndroid.show("Error\nfailed to cancel the transaction. Please try again.", ToastAndroid.SHORT);
+
+      }
+  } catch (error) {
+   
+     
+            ToastAndroid.show("Error\nunable to cancel the transaction. Try again later.", ToastAndroid.SHORT);
+      
+  }
+};
+
+
+
+const verifyPayment = async (paymentData) => {
+  if (
+    !paymentData ||
+    !paymentData.razorpay_order_id ||
+    !paymentData.razorpay_payment_id ||
+    !paymentData.razorpay_signature
+  ) {
+    Alert.alert("Error", "Invalid payment data. Please try again.");
+    return;
+  }
+
+  try {
+    // Show loading state
+    setModalType('processing');
+    setShowModal(true);
+    
+    const verifyResponse = await api2.post('/verifyPayment', {
+      command: 'verifyPayment',
+      razorpay_order_id: paymentData.razorpay_order_id,
+      razorpay_payment_id: paymentData.razorpay_payment_id,
+      razorpay_signature: paymentData.razorpay_signature,
+    });
+
+ 
+    
+    if (verifyResponse.data && verifyResponse.data.statusCode === 200) {
+            setModalType('success');
+               setTimeout(() => {
+        setShowModal(false);
+        navigation.navigate('Home');
+      }, 3000);
+      
+      ToastAndroid.show("✅ Payment verified successfully!", ToastAndroid.SHORT);
+    } else {
+    
+      setModalType('failure');
+      setShowModal(true);
+      ToastAndroid.show("⚠️ Payment verification failed.", ToastAndroid.LONG);
+    }
+  } catch (error) {
+
+    setModalType('failure');
+    setShowModal(true);
+    ToastAndroid.show("❌ Payment verification failed due to network error.", ToastAndroid.LONG);
+  }
+};
+
+
+
+  return (
+    <SafeAreaView style={[styles.container]}>
+
+
+    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+      <Icon name="arrow-left" size={24} color={isDark?"white":"#075cab"}  />
+    </TouchableOpacity>
+  <View style={styles.dividerMain} />
+
+    <ScrollView 
+      contentContainerStyle={styles.scrollViewContent} 
+      style={[styles.container, { padding: 10, backgroundColor:isDark?"black":"white" }]} 
+      showsVerticalScrollIndicator={false}
+    >
+<View style={styles.fullpage}>
+
+
+
+<View style={styles.duration}>
+
+ 
+ 
+
+
+
+
+  <Text style={styles.durationtext}>Subscription</Text>
+  <Text style={[styles.durationtext, { fontWeight: '400', fontSize: 18 }]}>Validity-30 days</Text>
+</View>
+
+
+<View style={styles.divider}/>
+      <View style={styles.table}>
+  
+
+  
+        {/* Amount Row Centered */}
+        <View style={styles.row}>
+        {packages.map((pkg, pkgIndex) => (
+  <TouchableOpacity
+    key={`pkg-amount-${pkgIndex}`} // ✅ key on outer element
+    onPress={() => initiatePayment(pkg)}
+  >
+    <Text style={styles.amountText}>₹ {pkg.amount}</Text>
+  </TouchableOpacity>
+))}
+
+
+
+        </View>
+  
+        {/* Features with check/close */}
+        {featuresList.map((feature, index) => (
+  <View
+    key={`feature-${index}`} // ✅ key on root View
+    style={[
+      styles.featureRow,
+      {
+        backgroundColor: isDark
+          ? index % 2 === 0
+            ? 'rgba(30, 30, 30, 0.8)'
+            : 'black'
+          : '#F8F9FC',
+      },
+    ]}
+  >
+    <View style={styles.iconRow}>
+      {packages.map((pkg, pkgIndex) => (
+        <Icon
+          key={`icon-${pkgIndex}-${index}`} // ✅ key for nested icons
+          name={pkg.features[index] ? 'check-bold' : 'close'}
+          size={22}
+          color={pkg.features[index] ? 'green' : 'red'}
+          style={styles.icon}
+        />
+      ))}
+    </View>
+    <Text style={styles.featureText}>{feature}</Text>
+  </View>
+))}
+
+   
+        
+{packages.map((pkg, pkgIndex) => (
+  <View key={`buy-now-${pkgIndex}`} style={styles.column}>
+    <TouchableOpacity
+      style={styles.button}
+      onPress={() => setShowRecommendedModal(true)}
+    >
+      <Text style={styles.buttonText}>Buy now</Text>
+    </TouchableOpacity>
+  </View>
+))}
+
+
+     
+  
+      </View>
+</View>
+    </ScrollView>
+
+{showModal && (
+  <View style={styles.modalOverlay}>
+    <View style={styles.modalContent}>
+      {modalType === 'processing' ? (
+        <ActivityIndicator size="large" color="#075cab" />
+      ) : modalType === 'success' ? (
+        <LottieView
+          source={require('../../assets/success-payment.json')}
+          autoPlay
+          loop={false}
+          style={{ width: 100, height: 100, alignSelf: 'center' }}
+        />
+      ) : (
+        <Icon name="alert-circle" size={60} color="red" />
+      )}
+
+      {modalType === 'success' && (
+        <>
+          <Text style={[styles.modalTitle, { color: 'green', fontSize: 22 }]}>
+            ₹ Payment Successful
+          </Text>
+          <Text style={styles.modalMessage}>
+            Thank you! Your payment has been received.
+          </Text>
+          <Text style={styles.modalMessage}>
+            We've sent a payment receipt to your messages.
+          </Text>
+        
+        </>
+      )}
+
+
+            {modalType === 'failure' && (
+        <>
+          <Text style={[styles.modalTitle, { color: 'red', fontSize: 22 }]}>
+            Payment Failed
+          </Text>
+          <Text style={styles.modalMessage}>
+            Your payment could not be completed. Please try again.
+          </Text>
+          <TouchableOpacity
+            style={styles.modalButton}
+            onPress={() => {
+              setShowModal(false);
+            }}
+          >
+            <Text style={styles.modalButtonText}>Try Again</Text>
+          </TouchableOpacity>
+        </>
+      )}
+    </View>
+  </View>
+)}
+
+<Modal
+        visible={showRecommendedModal}
+        transparent
+        animationType="fade"
+        hardwareAccelerated
+        statusBarTranslucent
+>
+
+  <View style={[styles.modalOverlay2]}>
+         <TouchableWithoutFeedback onPress={() => { }}>
+    <View style={styles.recommendModalContent}>
+      <TouchableOpacity
+        style={styles.closeIcon}
+        onPress={() => {
+          setShowRecommendedModal(false);
+          initiatePayment(selectedPackage); // Proceed with Basic plan
+        }}
+      >
+        <Icon name="close" size={22} color="#444" />
+      </TouchableOpacity>
+
+      <Icon name="star-circle" size={50} color="#075cab" />
+      
+      {/* Offer Title */}
+      <Text style={styles.recommendModalTitle}>
+        Special Offer: Get 1 Month <Text style={{ fontWeight: '700', color: '#075cab' }}>FREE!</Text>
+      </Text>
+
+      {/* Description */}
+      <Text style={{ fontWeight: 'bold', fontSize: 16, lineHeight: 25, marginTop: 10 ,color:'gray'}}>
+        Subscribe to the BME Bharat app
+      </Text>
+      <Text style={{ fontWeight: 'bold', fontSize: 16, lineHeight: 25,color:'gray' }}>
+        for 12 months and pay for only 11!
+      </Text>
+
+      {/* Plan Pricing Block */}
+      <View style={styles.planBlock}>
+        <Text style={styles.strikePrice}>
+          ₹499 x 12 = <Text style={styles.strikeOnly}>₹5,988</Text>
+        </Text>
+        <Text style={styles.realPrice}>
+          ₹5,489 <Text style={styles.savingsText}>(Save ₹499)</Text>
+        </Text>
+      </View>
+
+      {/* More Info */}
+      <Text style={styles.recommendModalSubText}>
+        Enjoy uninterrupted access for a full year!
+      </Text>
+      <Text style={styles.recommendModalSubText}>
+        Limited-time offer – <Text style={{ fontWeight: 'bold' }}>Grab it now!</Text>
+      </Text>
+
+      {/* Buttons */}
+      <View style={styles.recommendButtons}>
+        <TouchableOpacity
+          style={[styles.modalButton, { borderWidth: 1, borderColor: "#075cab" }]}
+          onPress={() => {
+            setShowRecommendedModal(false);
+            initiatePayment({
+              name: 'Premium',
+              amount: 5489,
+              day: '365',
+              features: new Array(11).fill(true),
+            });
+          }}
+        >
+          <Text style={styles.modalButtonText}>Get Premium Plan</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => {
+            setShowRecommendedModal(false);
+            initiatePayment(selectedPackage);
+          }}
+          style={{ paddingVertical: 8 }}
+        >
+          <Text style={{ color: '#888', fontSize: 14, textAlign: 'center' }}>
+            No thanks, continue with <Text style={{ fontWeight: 'bold' ,color:"#075cab"}}>Basic</Text>
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+    </TouchableWithoutFeedback>
+  </View>
+ 
+</Modal>
+  </SafeAreaView>
+  
+  );
+};
+
+const getStyles = (isDark) =>StyleSheet.create({
+  amountText: {
+    textAlign: 'center',
+    fontSize: 27,
+     color: isDark?"white":"#075cab",
+
+    fontWeight: '600',
+  
+  
+  },
+  
+  backButton:{
+  padding:10,
+  alignSelf:'flex-start'
+  },
+    modalOverlay: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 999,
+  },
+
+  modalContent: {
+    backgroundColor: 'white',
+    padding: 25,
+    borderRadius: 10,
+    alignItems: 'center',
+    width: '80%',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginTop: 10,
+    color: 'green',
+  },
+  modalMessage: {
+    fontSize: 16,
+    marginVertical: 10,
+    textAlign: 'center',
+        color:'gray'
+  },
+  modalButton: {
+    marginTop: 15,
+    backgroundColor: '#075cab',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  modalButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+
+
+  amountText: {
+    textAlign: 'center',
+    fontSize: 27,
+    color: isDark?"white":"#075cab",
+    fontWeight: '600',
+
+  },
+  sparkleContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    pointerEvents: 'none',
+    zIndex: 999,
+
+  },
+
+  star: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  ray: {
+    position: 'absolute',
+    width: 2,
+    height: 10,
+    backgroundColor: 'gold',
+    borderRadius: 1,
+  },
+
+  
+  container:{
+backgroundColor:isDark?"black":"white",
+  flex:1
+  },
+  
+  scrollViewContent:{
+  paddingBottom:'20%'
+  },
+  
+  duration:{
+backgroundColor:isDark?"black":"white",
+  alignItems:'center',
+  alignSelf:'center',
+  paddingVertical:20,
+  paddingHorizontal:30,
+  borderBottomLeftRadius: 15,
+  borderBottomRightRadius: 15,
+  
+  },
+  
+  divider: {
+    borderBottomWidth: 0.5,
+  
+    borderBottomColor: isDark?"white":"#075cab",
+
+
+  },
+  
+  fullpage:{
+  
+  borderWidth:0.5,
+
+  borderColor: isDark?"white":"#075cab",
+
+
+
+  
+  borderRadius:10,
+  
+  
+  },
+      dividerMain: {
+  height: StyleSheet.hairlineWidth, // Thinnest visible line on the device
+  backgroundColor: isDark?"#fff":'#ccc',          // Softer gray for a cleaner look
+  // marginVertical: 8,                // Optional: tweak spacing as needed
+  width: '100%',                    // Ensures it spans full width
+},
+
+  durationtext:{
+  fontWeight: '600',
+    fontSize: 18,
+    color: isDark?"white":"#075cab",
+    textAlign:'center'
+  },
+  row:{
+  flexDirection:'row',
+  marginBottom:5,
+  alignSelf:'center'
+  },
+  buyNowRow: {
+    marginTop: 20,
+  alignSelf:'center',
+   borderWidth:0.4,
+   borderColor: isDark?"white":"#075cab",
+   
+    paddingHorizontal:20
+  },
+  featureText1: {
+    flex: 1,
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  
+  table:{
+  
+    borderRadius: 5,
+    overflow: 'hidden',
+    marginBottom: 20,
+    marginTop:10,
+backgroundColor:isDark?"black":"white",
+  },
+  button: {
+    width: 100,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    alignItems: 'center',
+    alignSelf: 'center',
+    borderColor: isDark?"white":"#075cab",
+    borderWidth: 0.5,
+ backgroundColor:isDark?"black":"white",
+  
+    // iOS shadow
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+  
+    // Android shadow
+    elevation: 6,
+  
+    marginTop: 20,
+    transform: [{ translateY: -1 }],
+  },
+  
+  buttonText: {
+    textAlign: 'center',
+  fontSize: 18,
+    color: isDark?"white":"#075cab",
+
+    fontWeight: '600',
+  
+  
+  },
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    marginVertical: 2,
+    paddingHorizontal: 10,
+  },
+  
+  
+  
+  featureText: {
+    flex: 3,
+    fontSize: 15,
+    color: isDark?"white":"#333",
+    fontWeight: '500',
+    textAlign:'flex-start'
+  },
+  
+  iconRow: {
+    width: 80, // fixed width for alignment consistency
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  
+  
+  priceComparison: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    marginBottom: 20,
+    gap: 12,
+    width: '100%',
+  },
+
+  priceCard: {
+    flex: 1,
+    backgroundColor: '#e8f5e9',
+    borderRadius: 12,
+    padding: 14,
+    alignItems: 'center',
+  },
+
+  planLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#555',
+  },
+
+
+  strikePrice: {
+    fontSize: 14,
+    color: '#999',
+  },
+  strikeOnly: {
+    textDecorationLine: 'line-through',
+    color: '#999',
+  },
+
+  planBlock: {
+    width: '100%',
+    paddingVertical: 18,
+    paddingHorizontal: 50,
+    borderRadius: 12,
+    backgroundColor: '#e3f2fd',
+    marginVertical: 10,
+    alignItems: 'center',
+
+  },
+
+
+  realPrice: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#2e7d32',
+    marginTop: 2,
+  },
+
+
+  savingsText: {
+    fontSize: 14,
+    color: '#388e3c',
+    fontWeight: '500',
+  },
+  closeIcon: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    zIndex: 10,
+    padding: 4,
+    backgroundColor:'#f0f0f0',
+    borderRadius:75,
+  },  
+
+  recommendModalContent: {
+    backgroundColor: '#fff',
+    padding: 20,
+    margin: 20,
+    borderRadius: 16,
+    alignItems: 'center',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+
+  },
+
+  recommendModalTitle: {
+    fontSize: 18,
+    fontWeight: '500',
+    color: '#333',
+    marginVertical: 12,
+    textAlign: 'center',
+
+  },
+
+
+  recommendModalText: {
+    fontSize: 16,
+    marginVertical: 10,
+    textAlign: 'center',
+    color: '#333',
+
+  },
+
+  recommendModalSubText: {
+    fontSize: 14,
+    color: '#555',
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+
+  recommendButtons: {
+    flexDirection: 'column',
+    gap: 12,
+    width: '100%',
+  },
+
+  modalOverlay2: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 999,
+  },
+  modalContent2: {
+    backgroundColor: 'white',
+    borderRadius: 10,
+    padding: 20,
+    alignItems: 'center',
+    width: '80%',
+    elevation: 5,
+  },
+
+  modalTitle2: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    marginTop: 10,
+    color: 'green',
+  },
+  modalMessage2: {
+    fontSize: 16,
+    marginVertical: 10,
+    textAlign: 'center',
+  },
+  modalButton2: {
+    marginTop: 15,
+    backgroundColor: '#075cab',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+
+  },
+  modalButtonText2: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  
+  });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export default CompanySubscriptionScreen;
+
+
+
+
+
+
+
+
+
+
+
